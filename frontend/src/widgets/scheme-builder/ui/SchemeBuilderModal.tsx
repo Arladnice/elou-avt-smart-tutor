@@ -1,7 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Modal, App } from 'antd';
 import type { MnemoschemeConfig } from '@/entities/mnemoscheme';
-import { DEFAULT_MNEMOSCHEME_PRESET, translateSvgPath, useMnemoscheme } from '@/entities/mnemoscheme';
+import {
+  DEFAULT_MNEMOSCHEME_PRESET,
+  moveElementAndConnectedPipes,
+  translateSvgPath,
+  useMnemoscheme,
+} from '@/entities/mnemoscheme';
 import { ComponentPalette, type PaletteItemDef } from './ComponentPalette';
 import { PropertyInspector, type SelectedElementRef } from './PropertyInspector';
 import { BuilderCanvas } from './BuilderCanvas';
@@ -211,48 +216,7 @@ export const SchemeBuilderModal: React.FC<SchemeBuilderModalProps> = ({ open, on
       x: number,
       y: number,
     ) => {
-      setWorkingScheme(prev => {
-        const list = (prev[category] as any[]) || [];
-        const oldItem = list.find(item => item.id === id);
-        if (oldItem && oldItem.x === x && oldItem.y === y) {
-          return prev;
-        }
-        const dx = oldItem ? x - oldItem.x : 0;
-        const dy = oldItem ? y - oldItem.y : 0;
-
-        const updatedList = list.map(item => (item.id === id ? { ...item, x, y } : item));
-
-        // Если перемещен аппарат, клапан или насос — смещаем привязанные концы трубопроводов
-        let updatedPipes = prev.pipes;
-        if (dx !== 0 || dy !== 0) {
-          let pipesChanged = false;
-          updatedPipes = prev.pipes.map(pipe => {
-            let p = { ...pipe };
-            let changed = false;
-            if (p.startAnchor?.startsWith(`${id}-`)) {
-              if (p.x1 !== undefined && p.y1 !== undefined) {
-                p.x1 += dx;
-                p.y1 += dy;
-                changed = true;
-              }
-            }
-            if (p.endAnchor?.startsWith(`${id}-`)) {
-              if (p.x2 !== undefined && p.y2 !== undefined) {
-                p.x2 += dx;
-                p.y2 += dy;
-                changed = true;
-              }
-            }
-            if (changed) pipesChanged = true;
-            return changed ? p : pipe;
-          });
-          if (!pipesChanged) {
-            updatedPipes = prev.pipes;
-          }
-        }
-
-        return { ...prev, [category]: updatedList, pipes: updatedPipes };
-      });
+      setWorkingScheme(prev => moveElementAndConnectedPipes(prev, category, id, x, y));
     },
     []
   );
@@ -340,7 +304,15 @@ export const SchemeBuilderModal: React.FC<SchemeBuilderModalProps> = ({ open, on
 
   const handleSave = () => {
     if (workingScheme.isBuiltin) {
-      message.warning('Заводской пресет защищен от перезаписи. Создайте копию через «Клонировать».');
+      const customCopy: MnemoschemeConfig = {
+        ...JSON.parse(JSON.stringify(workingScheme)),
+        id: `custom-scheme-${Date.now()}`,
+        name: `${workingScheme.name} (ред.)`,
+        description: `Пользовательская копия схемы «${workingScheme.name}»`,
+        isBuiltin: false,
+      };
+      savePreset(customCopy);
+      message.success(`Эталон защищён — правки сохранены в схему «${customCopy.name}»`);
       return;
     }
     savePreset(workingScheme);

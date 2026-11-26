@@ -1,4 +1,4 @@
-import type { MnemoschemeConfig } from './types';
+import { PIPE_KIND_LABELS, type MnemoschemeConfig } from './types';
 
 export interface SnapPort {
   id: string;
@@ -248,10 +248,11 @@ export function getSnapPorts(scheme: MnemoschemeConfig, excludePipeId?: string):
   // 6. Концы других трубопроводов
   scheme.pipes.forEach(p => {
     if (p.id === excludePipeId) return;
+    const pipeTitle = p.label || `Линия (${PIPE_KIND_LABELS[p.kind] || p.kind})`;
     if (p.x1 !== undefined && p.y1 !== undefined) {
       ports.push({
         id: `${p.id}-start`,
-        label: `Линия (${p.kind}) начало`,
+        label: `${pipeTitle} (начало)`,
         x: p.x1,
         y: p.y1,
         category: 'pipe',
@@ -262,7 +263,7 @@ export function getSnapPorts(scheme: MnemoschemeConfig, excludePipeId?: string):
     if (p.x2 !== undefined && p.y2 !== undefined) {
       ports.push({
         id: `${p.id}-end`,
-        label: `Линия (${p.kind}) конец`,
+        label: `${pipeTitle} (конец)`,
         x: p.x2,
         y: p.y2,
         category: 'pipe',

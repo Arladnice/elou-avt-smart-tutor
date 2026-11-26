@@ -217,7 +217,7 @@ const InstructorPage: React.FC = () => {
 
 
 
-  const columns = getTableColumns();
+  const columns = getTableColumns(scenarios);
   const criticalAlarmCount = logs.filter(log => log.type === 'error').length;
   const warningAlarmCount = logs.filter(log => log.type === 'warning').length;
 
@@ -289,10 +289,13 @@ const InstructorPage: React.FC = () => {
               popupMatchSelectWidth={false}
               options={
                 activeSessions && activeSessions.length > 0
-                  ? activeSessions.map(s => ({
-                      value: s.session_id,
-                      label: `${s.operator_name} [${SCENARIO_SHORT_NAMES[s.scenario_id] || s.scenario_id}]`
-                    }))
+                  ? activeSessions.map(s => {
+                      const customShort = scenarios.find(sc => sc.id === s.scenario_id)?.short_name;
+                      return {
+                        value: s.session_id,
+                        label: `${s.operator_name} [${customShort || SCENARIO_SHORT_NAMES[s.scenario_id] || s.scenario_id}]`,
+                      };
+                    })
                   : [{ value: 'default_session', label: 'Ожидание оператора...' }]
               }
             />
@@ -667,7 +670,7 @@ const InstructorPage: React.FC = () => {
           <div>
             <S.ModalBodyContainer>
               <div>Оператор: <strong>{selectedSession.operator_name}</strong></div>
-              <div>Сценарий: <strong>{SCENARIO_NAMES[selectedSession.scenario_id] || selectedSession.scenario_id}</strong></div>
+              <div>Сценарий: <strong>{scenarios.find(sc => sc.id === selectedSession.scenario_id)?.title || SCENARIO_NAMES[selectedSession.scenario_id] || selectedSession.scenario_id}</strong></div>
               <div>Время сессии: <strong>{Math.floor(selectedSession.duration_sec / 60)}м {selectedSession.duration_sec % 60}с</strong></div>
               <div>
                 Итоговая оценка:{' '}
