@@ -872,6 +872,16 @@ export const BuilderCanvas: React.FC<BuilderCanvasProps> = ({
               }}
               style={{ cursor: mode === 'edit' ? 'move' : 'pointer' }}
             >
+              {mode === 'edit' && (
+                <rect
+                  x={v.x - 22}
+                  y={v.y - 30}
+                  width={44}
+                  height={48}
+                  fill="transparent"
+                  pointerEvents="all"
+                />
+              )}
               <ValveSymbol
                 valveId={v.valveId}
                 equipmentId={v.equipmentId}
