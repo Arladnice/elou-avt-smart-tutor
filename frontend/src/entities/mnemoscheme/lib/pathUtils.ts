@@ -1,3 +1,5 @@
+import type { MnemoschemeConfig, PipelineConfig } from '../model/types';
+
 /**
  * Сдвигает координаты всех абсолютных сегментов SVG пути (M, L, H, V) на dx и dy
  */
@@ -85,4 +87,117 @@ export function computePipePath(params: PipeGeometryParams): string | undefined 
       if (d) return d;
       return `M ${x1},${y1} L ${x2},${y2}`;
   }
+}
+
+export type MovableCategory =
+  | 'columns'
+  | 'furnaces'
+  | 'vessels'
+  | 'pumps'
+  | 'valves'
+  | 'sensors'
+  | 'pipes'
+  | 'labels';
+
+/**
+ * Перемещает элемент мнемосхемы на координаты (x, y) и сдвигает все привязанные
+ * через startAnchor/endAnchor концы трубопроводов (включая каскадные стыки труб).
+ */
+export function moveElementAndConnectedPipes(
+  scheme: MnemoschemeConfig,
+  category: MovableCategory,
+  id: string,
+  x: number,
+  y: number
+): MnemoschemeConfig {
+  const list = (scheme[category] as Array<{ id: string; x?: number; y?: number }>) || [];
+  const oldItem = list.find(item => item.id === id);
+  if (!oldItem || (oldItem.x === x && oldItem.y === y)) {
+    return scheme;
+  }
+
+  const dx = oldItem.x !== undefined ? x - oldItem.x : 0;
+  const dy = oldItem.y !== undefined ? y - oldItem.y : 0;
+  const updatedList = list.map(item => (item.id === id ? { ...item, x, y } : item));
+
+  if (dx === 0 && dy === 0) {
+    return { ...scheme, [category]: updatedList };
+  }
+
+  const movedPrefixes = new Set<string>([`${id}-`]);
+  const updatedPipes: PipelineConfig[] = scheme.pipes.map(p => ({ ...p }));
+  let anyPipeChanged = false;
+
+  // Выявляем трубы, к свободным концам которых присоединены другие линии (тройники/коллекторы)
+  const usedPipeEndpoints = new Set<string>();
+  for (const pipe of updatedPipes) {
+    if (pipe.startAnchor) usedPipeEndpoints.add(pipe.startAnchor);
+    if (pipe.endAnchor) usedPipeEndpoints.add(pipe.endAnchor);
+  }
+
+  // Многопроходное распространение смещения на случай цепочек «узел → стояк → тройник/коллектор»
+  let expanded = true;
+  const startMoved = new Set<string>();
+  const endMoved = new Set<string>();
+
+  while (expanded) {
+    expanded = false;
+    for (const pipe of updatedPipes) {
+      const hasStart = !startMoved.has(pipe.id) &&
+        Boolean(pipe.startAnchor && Array.from(movedPrefixes).some(pref => pipe.startAnchor!.startsWith(pref)));
+      const hasEnd = !endMoved.has(pipe.id) &&
+        Boolean(pipe.endAnchor && Array.from(movedPrefixes).some(pref => pipe.endAnchor!.startsWith(pref)));
+
+      if (hasStart && pipe.x1 !== undefined && pipe.y1 !== undefined) {
+        pipe.x1 += dx;
+        pipe.y1 += dy;
+        startMoved.add(pipe.id);
+        movedPrefixes.add(`${pipe.id}-start`);
+        anyPipeChanged = true;
+        expanded = true;
+
+        // Если второй конец не закреплён за другим аппаратом, но служит тройником для других линий — сдвигаем его тоже
+        if (!pipe.endAnchor && !endMoved.has(pipe.id) && usedPipeEndpoints.has(`${pipe.id}-end`)) {
+          if (pipe.x2 !== undefined && pipe.y2 !== undefined) {
+            pipe.x2 += dx;
+            pipe.y2 += dy;
+          }
+          endMoved.add(pipe.id);
+          movedPrefixes.add(`${pipe.id}-end`);
+        }
+      }
+
+      if (hasEnd && pipe.x2 !== undefined && pipe.y2 !== undefined) {
+        pipe.x2 += dx;
+        pipe.y2 += dy;
+        endMoved.add(pipe.id);
+        movedPrefixes.add(`${pipe.id}-end`);
+        anyPipeChanged = true;
+        expanded = true;
+
+        if (!pipe.startAnchor && !startMoved.has(pipe.id) && usedPipeEndpoints.has(`${pipe.id}-start`)) {
+          if (pipe.x1 !== undefined && pipe.y1 !== undefined) {
+            pipe.x1 += dx;
+            pipe.y1 += dy;
+          }
+          startMoved.add(pipe.id);
+          movedPrefixes.add(`${pipe.id}-start`);
+        }
+      }
+    }
+  }
+
+  // Если оба конца трубы переехали вместе — сдвигаем и промежуточную ручку ступеньки
+  for (const pipe of updatedPipes) {
+    if (startMoved.has(pipe.id) && endMoved.has(pipe.id)) {
+      if (pipe.midX !== undefined) pipe.midX += dx;
+      if (pipe.midY !== undefined) pipe.midY += dy;
+    }
+  }
+
+  return {
+    ...scheme,
+    [category]: updatedList,
+    pipes: anyPipeChanged ? updatedPipes : scheme.pipes,
+  };
 }

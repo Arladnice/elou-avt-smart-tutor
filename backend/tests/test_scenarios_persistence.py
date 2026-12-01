@@ -200,3 +200,57 @@ def test_update_custom_scenario_works_and_protects_builtin(data_dir):
     assert not ok_builtin
     assert "встроен" in msg_builtin.lower()
 
+
+def test_updated_custom_scenario_works_with_defect_injection(data_dir):
+    """После создания и обновления сценария инструктора внедрение нештатных ситуаций работает корректно."""
+    from elou_tutor.services.connection_manager import SimulationSession
+
+    scenarios_module.load_scenarios()
+    ok, msg = scenarios_module.add_custom_scenario({
+        "id": "custom_drill_e2e",
+        "title": "Тренировка V-1",
+        "short_name": "V-1",
+        "initial_state": {"T_1": 280.0, "P_1": 0.35, "L_1": 50.0, "L_2": 50.0, "V_1": True, "N_20": True},
+        "checklist": [
+            {
+                "id": "step_close_v1",
+                "title": "Закрыть V-1",
+                "condition": {"type": "valve_is", "target": "V_1", "expected": False},
+            }
+        ],
+        "golden_sequence": ["V1_CLOSE"],
+    })
+    assert ok, msg
+
+    ok_upd, msg_upd = scenarios_module.update_custom_scenario("custom_drill_e2e", {
+        "title": "Обновлённая тренировка с дефектом",
+        "short_name": "Дефект",
+        "initial_state": {"T_1": 280.0, "P_1": 0.35, "L_1": 50.0, "L_2": 50.0, "V_1": True, "N_20": True},
+        "checklist": [
+            {
+                "id": "step_close_v1",
+                "title": "Закрыть V-1",
+                "condition": {"type": "valve_is", "target": "V_1", "expected": False},
+            }
+        ],
+        "golden_sequence": ["V1_CLOSE"],
+    })
+    assert ok_upd, msg_upd
+
+    session = SimulationSession("test_custom_session")
+    session.reset_session(username="operator_1", scenario="custom_drill_e2e")
+    assert session.active_scenario == "custom_drill_e2e"
+
+    # Включаем нештатные ситуации в процессе кастомного сценария
+    session.simulator.set_defect("coil_overheat", True)
+    session.simulator.step()
+    state = session.get_full_state()
+    assert state["defects"]["coil_overheat"] is True
+    assert state["setpoints"]["T_1_Sp"] >= 320.0
+
+    # Оператор закрывает V-1 -> шаг кастомного чеклиста засчитывается
+    session.simulator.set_valve("V_1", False)
+    session._update_completed_checklist_steps(session.simulator.get_state())
+    assert "step_close_v1" in session.completed_checklist_steps
+
+

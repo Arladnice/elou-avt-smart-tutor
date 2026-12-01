@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_MNEMOSCHEME_PRESET } from '@/entities/mnemoscheme';
+import {
+  BUILTIN_PRESETS,
+  DEFAULT_MNEMOSCHEME_PRESET,
+  moveElementAndConnectedPipes,
+} from '@/entities/mnemoscheme';
 import { getSnapPorts, findMatchingPort } from '@/entities/mnemoscheme/model/snapPorts';
 
 describe('Конструктор мнемосхем (SchemeBuilder)', () => {
@@ -64,6 +68,57 @@ describe('Конструктор мнемосхем (SchemeBuilder)', () => {
       base.valves.push(newValve);
 
       expect(base.valves.find((v: any) => v.id === 'valve-custom-1')).toBeDefined();
+    });
+
+    it('при перетаскивании клапана V-1 синхронно сдвигает привязанные трубы pipe-feed-k1', () => {
+      const movedValve = DEFAULT_MNEMOSCHEME_PRESET.valves.find(v => v.id === 'valve-v1')!;
+      const beforeIn = DEFAULT_MNEMOSCHEME_PRESET.pipes.find(p => p.id === 'pipe-feed-k1')!;
+      const beforeOut = DEFAULT_MNEMOSCHEME_PRESET.pipes.find(p => p.id === 'pipe-feed-k1-out')!;
+
+      const nextScheme = moveElementAndConnectedPipes(
+        DEFAULT_MNEMOSCHEME_PRESET,
+        'valves',
+        'valve-v1',
+        movedValve.x + 40,
+        movedValve.y - 20
+      );
+
+      const nextValve = nextScheme.valves.find(v => v.id === 'valve-v1')!;
+      const afterIn = nextScheme.pipes.find(p => p.id === 'pipe-feed-k1')!;
+      const afterOut = nextScheme.pipes.find(p => p.id === 'pipe-feed-k1-out')!;
+
+      expect(nextValve.x).toBe(movedValve.x + 40);
+      expect(nextValve.y).toBe(movedValve.y - 20);
+      expect(afterIn.x2).toBe((beforeIn.x2 ?? 0) + 40);
+      expect(afterIn.y2).toBe((beforeIn.y2 ?? 0) - 20);
+      expect(afterOut.x1).toBe((beforeOut.x1 ?? 0) + 40);
+      expect(afterOut.y1).toBe((beforeOut.y1 ?? 0) - 20);
+    });
+
+    it('каскадно сдвигает коллекторные трубы при перетаскивании колонны К-1', () => {
+      const k1 = DEFAULT_MNEMOSCHEME_PRESET.columns.find(c => c.id === 'col-k1')!;
+      const beforeH2 = DEFAULT_MNEMOSCHEME_PRESET.pipes.find(p => p.id === 'pipe-k1-to-h2')!;
+
+      const nextScheme = moveElementAndConnectedPipes(
+        DEFAULT_MNEMOSCHEME_PRESET,
+        'columns',
+        'col-k1',
+        k1.x + 30,
+        k1.y + 10
+      );
+
+      const afterH2 = nextScheme.pipes.find(p => p.id === 'pipe-k1-to-h2')!;
+      expect(afterH2.x1).toBe((beforeH2.x1 ?? 0) + 30);
+      expect(afterH2.y1).toBe((beforeH2.y1 ?? 0) + 10);
+    });
+
+    it('все трубопроводы встроенных схем имеют человекочитаемые русские подписи', () => {
+      for (const preset of BUILTIN_PRESETS) {
+        for (const pipe of preset.pipes) {
+          expect(pipe.label, `Труба ${pipe.id} в ${preset.id} без подписи`).toBeTruthy();
+          expect(pipe.label).toMatch(/[А-Яа-яЁё]/);
+        }
+      }
     });
   });
 });

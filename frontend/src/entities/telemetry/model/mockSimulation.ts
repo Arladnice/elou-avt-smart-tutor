@@ -38,8 +38,8 @@ export const stepMockPhysics = (
   const Q_heat =
     (setpoints.T_1_Sp - nextTemp) * 0.15 +
     F_in * (setpoints.T_1_Sp - 60.0) * 0.06 +
-    (defects.coil_overheat ? 5.0 : 0.0);
-  const Q_cool = F_in * (nextTemp - 60.0) * 0.06;
+    (defects.coil_overheat && valves.FUEL_P1 ? 3.5 : 0.0);
+  const Q_cool = F_in * (nextTemp - 60.0) * 0.06 + (!valves.FUEL_P1 ? (nextTemp - 60.0) * 0.05 : 0.0);
   nextTemp += Q_heat - Q_cool + (Math.random() - 0.5) * 0.5;
   const p3Flow = valves.V_P3_OUT && valves.V_P3_RETURN && pumps.N_3;
   const p3Rate = p3Flow || valves.HC_P3 ? 0.12 : 0.04;
@@ -93,11 +93,30 @@ export const stepMockPhysics = (
 };
 
 /** Оценка риска аварии в демо-режиме (на сервере считает ИИ-модуль) */
-export const evaluateMockRisk = (sensors: Sensors, startupK2Prefill = false): number => {
+export const evaluateMockRisk = (
+  sensors: Sensors,
+  startupK2Prefill = false,
+  defects?: Defects,
+  valves?: Valves,
+): number => {
   let risk = 5;
+  const hasDefects = Boolean(defects && Object.values(defects).some(Boolean));
+  if (defects?.coil_overheat) {
+    const fuelClosed = valves ? !valves.FUEL_P1 : !sensors.Flame_P1;
+    const coilIsolated = valves ? !valves.V_P1_IN : false;
+    const isLocalized = fuelClosed && coilIsolated && sensors.T_1 <= 240;
+    if (!isLocalized) {
+      const tempExcess = Math.max(0, sensors.T_1 - 200);
+      risk = Math.max(risk, 75 + Math.min(20, (tempExcess / 80) * 20));
+    }
+  }
   if (sensors.T_1 > 310) risk += 30;
   if (sensors.P_1 > PRES_WARNING) risk += 40;
-  if (sensors.L_1 > LEVEL_HIGH || sensors.L_1 < LEVEL_LOW) risk += 25;
+  if (!hasDefects) {
+    if (sensors.L_1 > LEVEL_HIGH || sensors.L_1 < LEVEL_LOW) risk += 25;
+  } else {
+    if (sensors.L_1 > LEVEL_HIGH) risk += 25;
+  }
   if (
     sensors.L_2 > K2_LEVEL_HIGH ||
     (!startupK2Prefill && sensors.L_2 < K2_LEVEL_LOW) ||
@@ -106,7 +125,7 @@ export const evaluateMockRisk = (sensors: Sensors, startupK2Prefill = false): nu
   ) {
     risk += 25;
   }
-  return Math.min(100, risk);
+  return Math.min(100, Math.round(risk));
 };
 
 /** Пределы, за которыми установка в демо-режиме переходит в аварию */

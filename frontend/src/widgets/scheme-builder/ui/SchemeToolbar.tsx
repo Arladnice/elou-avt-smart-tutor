@@ -124,13 +124,17 @@ export const SchemeToolbar: React.FC<SchemeToolbarProps> = ({
           </S.ActionButton>
         </Tooltip>
 
-        {!currentScheme.isBuiltin && (
-          <Tooltip title="Сохранить изменения в текущей схеме">
-            <S.ActionButton $variant="primary" onClick={onSave}>
-              <Save size={13} /> Сохранить
-            </S.ActionButton>
-          </Tooltip>
-        )}
+        <Tooltip
+          title={
+            currentScheme.isBuiltin
+              ? 'Сохранить внесённые правки в новую пользовательскую схему'
+              : 'Сохранить изменения в текущей схеме'
+          }
+        >
+          <S.ActionButton $variant="primary" onClick={onSave}>
+            <Save size={13} /> {currentScheme.isBuiltin ? 'Сохранить копию' : 'Сохранить'}
+          </S.ActionButton>
+        </Tooltip>
 
         {!currentScheme.isBuiltin && (
           <Tooltip title="Удалить пользовательскую мнемосхему">

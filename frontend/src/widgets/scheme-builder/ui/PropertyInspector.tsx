@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Trash2, Sliders } from 'lucide-react';
 import type { ValveId, PumpId, Sensors } from '@/entities/telemetry';
-import type { MnemoschemeConfig, PipeKind, SnapPort } from '@/entities/mnemoscheme';
+import { PIPE_KIND_LABELS, type MnemoschemeConfig, type PipeKind, type SnapPort } from '@/entities/mnemoscheme';
 import { getSnapPorts, findMatchingPort } from '@/entities/mnemoscheme';
 import * as S from './SchemeBuilder.styles';
 
@@ -111,7 +111,7 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
 
   return (
     <S.InspectorSidebar>
-      <S.InspectorTitle>Свойства: {itemData.tag || itemData.label || itemData.text || itemData.id}</S.InspectorTitle>
+      <S.InspectorTitle>Свойства: {itemData.label || itemData.tag || itemData.text || itemData.id}</S.InspectorTitle>
 
       {/* Координаты X, Y (для узлов с x, y) */}
       {itemData.x !== undefined && itemData.y !== undefined && (
@@ -314,6 +314,16 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
       {category === 'pipes' && (
         <>
           <S.FormGroup>
+            <S.FormLabel>Название линии</S.FormLabel>
+            <S.FormInput
+              type="text"
+              value={itemData.label || ''}
+              placeholder="Например: Подача сырья в К-1"
+              onChange={e => handleFieldChange('label', e.target.value)}
+            />
+          </S.FormGroup>
+
+          <S.FormGroup>
             <S.FormLabel>Тип технологической среды</S.FormLabel>
             <S.FormSelect
               value={itemData.kind}
@@ -321,7 +331,7 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
             >
               {PIPE_KINDS.map(k => (
                 <option key={k} value={k}>
-                  {k}
+                  {PIPE_KIND_LABELS[k] || k}
                 </option>
               ))}
             </S.FormSelect>

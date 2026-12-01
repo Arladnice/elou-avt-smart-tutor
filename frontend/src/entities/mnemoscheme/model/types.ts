@@ -33,6 +33,17 @@ export type EquipmentId = KnownEquipmentId | (string & {});
 
 export type PipeKind = 'crude' | 'gas' | 'steam' | 'drain' | 'fuel' | 'demulsifier' | 'utility';
 
+/** Человекочитаемые русские названия технологических сред трубопроводов */
+export const PIPE_KIND_LABELS: Record<PipeKind, string> = {
+  crude: 'Нефть / сырьё',
+  gas: 'Газ / пары',
+  steam: 'Водяной пар',
+  drain: 'Дренаж / вода',
+  fuel: 'Топливный газ',
+  demulsifier: 'Деэмульгатор',
+  utility: 'Технологическая линия',
+};
+
 export interface ProcessZoneConfig {
   id: string;
   x: number;
@@ -118,6 +129,7 @@ export type PipeRouting = 'direct' | 'elbow-hv' | 'elbow-vh' | 'step-h' | 'step-
 
 export interface PipelineConfig {
   id: string;
+  label?: string;
   d?: string;
   kind: PipeKind;
   flowBinding?: string;

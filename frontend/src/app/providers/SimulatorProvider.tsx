@@ -43,6 +43,7 @@ const DEFECT_SCENARIOS: DefectId[] = [
 ];
 
 const DEFECT_BASE_SCENARIOS: Partial<Record<DefectId, string>> = {
+  coil_overheat: 'shutdown',
   valve_jam: 'overpressure_relief',
   elou_desalt_fail: 'elou_salt_breakthrough',
   vt_vacuum_loss: 'vt_vacuum_failure',
@@ -339,6 +340,11 @@ export const SimulatorProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [sendWsAction, appendLog]);
 
   const triggerDefect = useCallback((defectId: DefectId, state: boolean) => {
+    if (defectId === 'coil_overheat' && state) {
+      setValves(v => ({ ...v, FUEL_P1: true, V_P1_IN: true }));
+      setSensors(s => ({ ...s, T_1: Math.max(s.T_1, 255), Flame_P1: true }));
+      setSetpoints(sp => ({ ...sp, T_1_Sp: Math.max(sp.T_1_Sp, 320) }));
+    }
     if (stateRef.current.isOnline) {
       sendWsAction({ type: 'trigger_defect', defect_id: defectId, state });
     } else {
@@ -378,7 +384,7 @@ export const SimulatorProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (stateRef.current.isOnline) {
       sendWsAction({ type: 'load_state' });
     } else {
-      appendLog('warning', 'Локально: Произведен откат к снапшоту.');
+      appendLog('info', 'Локально: Произведен откат к снапшоту.');
     }
   }, [sendWsAction, appendLog]);
 
@@ -612,13 +618,13 @@ export const SimulatorProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Проверка аварийных пределов в mock-режиме
   useEffect(() => {
     if (isOnline || status !== 'running') return;
-    setRiskLevel(evaluateMockRisk(sensors, startupK2Prefill));
+    setRiskLevel(evaluateMockRisk(sensors, startupK2Prefill, defects, valves));
     const reason = detectMockAccident(sensors);
     if (reason) {
       setStatus('accident');
       setAccidentReason(reason);
     }
-  }, [sensors, status, isOnline, startupK2Prefill]);
+  }, [sensors, status, isOnline, startupK2Prefill, defects, valves]);
 
   useEffect(() => {
     if (!isOnline && scenarioId === 'startup' && startupK2Prefill && sensors.L_2 >= 20) {
@@ -648,6 +654,11 @@ export const SimulatorProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // Откат таймера = сброс сессии или смена сценария (в т.ч. со стороны сервера):
       // старые точки нельзя смешивать с новыми, иначе ось времени идёт вспять
       if (lastPoint && timeElapsed < lastPoint.timeElapsed) return [point];
+      // При получении свежего кадра на той же секунде (в т.ч. первый реальный кадр сценария на t=0)
+      // заменяем последнюю точку актуальными показаниями датчиков, чтобы не оставалось фиктивных значений инициализации
+      if (lastPoint?.timeElapsed === timeElapsed) {
+        return [...prev.slice(0, -1), point];
+      }
       return [...prev.slice(-(TELEMETRY_HISTORY_LIMIT - 1)), point];
     });
   }, [sensors, timeElapsed, status]);

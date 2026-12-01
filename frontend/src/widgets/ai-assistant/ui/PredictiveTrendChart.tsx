@@ -53,20 +53,25 @@ const PredictiveTrendChart: React.FC = () => {
   const currentValue = sensors[param.key];
 
   // Факт — история телеметрии; прогноз — пунктир от текущей точки к t+15с
-  const data: ChartPoint[] = telemetryHistory.map(point => ({
-    timeElapsed: point.timeElapsed,
-    fact: point[param.key],
-  }));
-
   const hasForecast = typeof predictedValue === 'number' && Number.isFinite(predictedValue);
-  if (data.length > 0 && hasForecast) {
-    // Линия прогноза стартует из последней фактической точки, чтобы не было разрыва
-    data[data.length - 1].forecast = data[data.length - 1].fact;
-    data.push({
-      timeElapsed: timeElapsed + FORECAST_HORIZON_SEC,
-      forecast: predictedValue,
-    });
-  }
+
+  const data = React.useMemo<ChartPoint[]>(() => {
+    const points: ChartPoint[] = telemetryHistory.map(point => ({
+      timeElapsed: point.timeElapsed,
+      fact: point[param.key],
+    }));
+
+    if (points.length > 0 && hasForecast) {
+      // Линия прогноза стартует из последней фактической точки для визуальной непрерывности
+      const lastPoint = points[points.length - 1];
+      lastPoint.forecast = lastPoint.fact;
+      points.push({
+        timeElapsed: (lastPoint.timeElapsed ?? timeElapsed) + FORECAST_HORIZON_SEC,
+        forecast: predictedValue,
+      });
+    }
+    return points;
+  }, [telemetryHistory, param.key, hasForecast, timeElapsed, predictedValue]);
 
   const delta = hasForecast ? predictedValue - currentValue : 0;
   const isApproachingLimit = hasForecast && predictedValue >= param.warningLevel;
@@ -74,17 +79,63 @@ const PredictiveTrendChart: React.FC = () => {
 
   const formatValue = (v: number) => v.toFixed(param.precision);
 
-  // Аварийный предел показываем только при подходе к нему: иначе он растягивает
-  // шкалу (напр. холодный пуск 40°C против предела 310°C) и тренд не читается.
-  const values = data.flatMap(p => [p.fact, p.forecast].filter((v): v is number => typeof v === 'number'));
-  const dataMax = values.length > 0 ? Math.max(...values) : 0;
-  const dataMin = values.length > 0 ? Math.min(...values) : 0;
-  const showLimitLine = dataMax >= param.warningLevel * 0.8;
-  const padding = Math.max((dataMax - dataMin) * 0.15, param.warningLevel * 0.02);
-  const yDomain: [number, number] = [
-    dataMin - padding,
-    Math.max(dataMax, showLimitLine ? param.warningLevel : dataMax) + padding,
-  ];
+  // Ступенчатое округление границ Y-оси, исключающее дрожание масштаба при секундных обновлениях
+  const yDomain = React.useMemo<[number, number]>(() => {
+    const values = data.flatMap(p => [p.fact, p.forecast].filter((v): v is number => typeof v === 'number'));
+    if (values.length === 0) return [0, 100];
+    const dataMax = Math.max(...values);
+    const dataMin = Math.min(...values);
+    const showLimit = dataMax >= param.warningLevel * 0.8;
+    const padding = Math.max((dataMax - dataMin) * 0.15, param.warningLevel * 0.02);
+    const rawMin = Math.max(0, dataMin - padding);
+    const rawMax = Math.max(dataMax, showLimit ? param.warningLevel : dataMax) + padding;
+
+    const step = param.warningLevel > 100 ? 10 : param.warningLevel > 10 ? 2 : 0.05;
+    return [
+      Math.floor(rawMin / step) * step,
+      Math.ceil(rawMax / step) * step,
+    ];
+  }, [data, param.warningLevel]);
+
+  const showLimitLine = React.useMemo(() => {
+    const values = data.flatMap(p => [p.fact, p.forecast].filter((v): v is number => typeof v === 'number'));
+    return values.length > 0 && Math.max(...values) >= param.warningLevel * 0.8;
+  }, [data, param.warningLevel]);
+
+  // Стабильный тултип: строго 1 строка данных, исключает ложный «прогноз» в точке склейки и устраняет мерцание
+  const CustomTooltip = ({ active, payload, label }: any) => {
+    if (!active || !payload || !payload.length) return null;
+
+    const factEntry = payload.find((p: any) => p.dataKey === 'fact' && typeof p.value === 'number');
+    const forecastEntry = payload.find((p: any) => p.dataKey === 'forecast' && typeof p.value === 'number');
+    const pointData = payload[0]?.payload as ChartPoint | undefined;
+
+    // Точка в будущем (прогноз LSTM на +15 с)
+    const isFuturePoint = (pointData && pointData.fact === undefined && typeof pointData.forecast === 'number')
+      || (typeof label === 'number' && label > timeElapsed);
+
+    const isCurrentPoint = !isFuturePoint && ((pointData && pointData.forecast !== undefined) || label === timeElapsed);
+
+    return (
+      <S.TooltipBox>
+        <div className="time">
+          t = {label} с {isCurrentPoint ? '(сейчас)' : isFuturePoint ? `(+${FORECAST_HORIZON_SEC} с)` : ''}
+        </div>
+        {!isFuturePoint && (factEntry || pointData?.fact !== undefined) && (
+          <div className="item" style={{ color: paramColor }}>
+            <span>Факт:</span>
+            <strong>{formatValue(Number(factEntry?.value ?? pointData?.fact))} {param.unit}</strong>
+          </div>
+        )}
+        {isFuturePoint && (
+          <div className="item" style={{ color: isApproachingLimit ? theme.colors.danger : theme.colors.accent }}>
+            <span>Прогноз LSTM:</span>
+            <strong>{formatValue(Number(forecastEntry?.value ?? pointData?.forecast ?? predictedValue))} {param.unit}</strong>
+          </div>
+        )}
+      </S.TooltipBox>
+    );
+  };
 
   if (data.length < 2) {
     return (
@@ -121,12 +172,13 @@ const PredictiveTrendChart: React.FC = () => {
 
       <S.ChartArea>
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: -20 }}>
+          <ComposedChart data={data} margin={{ top: 4, right: 16, bottom: 0, left: -16 }}>
             <CartesianGrid stroke={theme.colors.border} strokeDasharray="2 4" />
             <XAxis
               dataKey="timeElapsed"
               type="number"
               domain={['dataMin', 'dataMax']}
+              allowDuplicatedCategory={false}
               tick={{ fill: theme.colors.textMuted, fontSize: 9 }}
               stroke={theme.colors.border}
               tickFormatter={(v: number) => `${v}с`}
@@ -138,18 +190,8 @@ const PredictiveTrendChart: React.FC = () => {
               tickFormatter={(v: number) => formatValue(v)}
             />
             <Tooltip
-              contentStyle={{
-                background: theme.colors.surface,
-                border: `1px solid ${theme.colors.border}`,
-                borderRadius: 4,
-                fontSize: 11,
-              }}
-              labelStyle={{ color: theme.colors.textMuted }}
-              labelFormatter={label => `t = ${label} с`}
-              formatter={(value, name) => [
-                `${formatValue(Number(value))} ${param.unit}`,
-                name === 'fact' ? 'Факт' : 'Прогноз',
-              ]}
+              isAnimationActive={false}
+              content={<CustomTooltip />}
             />
             {showLimitLine && (
               <ReferenceLine
@@ -167,6 +209,7 @@ const PredictiveTrendChart: React.FC = () => {
               stroke={paramColor}
               strokeWidth={2}
               dot={false}
+              activeDot={{ r: 4, stroke: paramColor, fill: theme.colors.surface, strokeWidth: 2 }}
               isAnimationActive={false}
               connectNulls
             />
@@ -178,6 +221,7 @@ const PredictiveTrendChart: React.FC = () => {
               strokeWidth={2}
               strokeDasharray="4 3"
               dot={{ r: 3, fill: isApproachingLimit ? theme.colors.danger : theme.colors.accent }}
+              activeDot={{ r: 5, stroke: isApproachingLimit ? theme.colors.danger : theme.colors.accent, fill: theme.colors.surface, strokeWidth: 2 }}
               isAnimationActive={false}
               connectNulls
             />

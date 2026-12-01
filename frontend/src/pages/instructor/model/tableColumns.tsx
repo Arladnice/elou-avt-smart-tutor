@@ -1,6 +1,7 @@
 import type { ColumnsType } from 'antd/es/table';
 import { ShieldCheck, ShieldAlert } from 'lucide-react';
 import { formatDuration } from '@/shared/lib';
+import type { ScenarioItem } from '@/entities/scenario';
 import type { TrainingRecord } from '@/entities/training-record';
 import { StatusText, ScoreText, EllipsisCell, NowrapSpan } from '../ui/InstructorPage.styles';
 
@@ -35,24 +36,26 @@ export const SCENARIO_SHORT_NAMES: Record<string, string> = {
   vt_vacuum_failure: 'Срыв вакуума ВТ',
 };
 
-export const getTableColumns = (): ColumnsType<TrainingRecord> => [
-  {
-    title: 'Оператор',
-    dataIndex: 'operator_name',
-    key: 'operator_name',
-    width: '15%',
-    render: (v: string) => <EllipsisCell title={v}>{v}</EllipsisCell>
-  },
-  {
-    title: 'Сценарий',
-    dataIndex: 'scenario_id',
-    key: 'scenario_id',
-    width: '34%',
-    render: (v: string) => {
-      const name = SCENARIO_NAMES[v] || v;
-      return <EllipsisCell title={name}>{name}</EllipsisCell>;
-    }
-  },
+export const getTableColumns = (scenarios: ScenarioItem[] = []): ColumnsType<TrainingRecord> => {
+  const dynamicTitles = new Map(scenarios.map(s => [s.id, s.title]));
+  return [
+    {
+      title: 'Оператор',
+      dataIndex: 'operator_name',
+      key: 'operator_name',
+      width: '15%',
+      render: (v: string) => <EllipsisCell title={v}>{v}</EllipsisCell>
+    },
+    {
+      title: 'Сценарий',
+      dataIndex: 'scenario_id',
+      key: 'scenario_id',
+      width: '34%',
+      render: (v: string) => {
+        const name = dynamicTitles.get(v) || SCENARIO_NAMES[v] || v;
+        return <EllipsisCell title={name}>{name}</EllipsisCell>;
+      }
+    },
   {
     title: 'Время (с)',
     dataIndex: 'duration_sec',
@@ -86,3 +89,4 @@ export const getTableColumns = (): ColumnsType<TrainingRecord> => [
     )
   }
 ];
+};
